@@ -81,9 +81,6 @@ for image in get_images(responses):
 | 4. Read the answers | `show_answer()`: print Claude's written answer |
 | 5. Create charts | `get_images()`: download and show the charts Claude made |
 
-## Cost
-
-You pay for the tokens Claude reads and writes. Code execution includes a free monthly allowance of sandbox hours, with a small hourly charge beyond it. See Anthropic's pricing page for current rates. When you're done, you can delete the uploaded dataset by running the last cell (`client.files.delete(data_file.id)`).
 
 ## Troubleshooting
 
