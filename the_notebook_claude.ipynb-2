@@ -1,0 +1,487 @@
+{
+  "nbformat": 4,
+  "nbformat_minor": 0,
+  "metadata": {
+    "colab": {
+      "provenance": []
+    },
+    "kernelspec": {
+      "name": "python3",
+      "display_name": "Python 3"
+    },
+    "language_info": {
+      "name": "python"
+    }
+  },
+  "cells": [
+    {
+      "cell_type": "markdown",
+      "metadata": {
+        "id": "fV9_mkZDa5jL"
+      },
+      "source": [
+        "# Welcome to the notebook\n",
+        "\n",
+        "This notebook uses **Claude** (Anthropic's API) as a data analyst. Claude reads your JSON dataset, runs Python on it in a secure sandbox, answers questions and makes charts.\n",
+        "\n",
+        "### Task 1 - Set up the project environment"
+      ]
+    },
+    {
+      "cell_type": "code",
+      "metadata": {
+        "id": "GRTwOs2va5jN"
+      },
+      "execution_count": 1,
+      "outputs": [],
+      "source": [
+        "!pip install -q \"anthropic>=2.22\" python-dotenv"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "metadata": {
+        "id": "eS84eCqJa5jO"
+      },
+      "source": [
+        "Importing modules"
+      ]
+    },
+    {
+      "cell_type": "code",
+      "metadata": {
+        "colab": {
+          "base_uri": "https://localhost:8080/"
+        },
+        "id": "wULE5JYya5jO",
+        "outputId": "c5f707b1-f2ad-4a69-c2f7-ddabf7a3eedd"
+      },
+      "execution_count": 2,
+      "outputs": [
+        {
+          "output_type": "stream",
+          "name": "stdout",
+          "text": [
+            "Modules are imported.\n"
+          ]
+        }
+      ],
+      "source": [
+        "import os\n",
+        "from io import BytesIO\n",
+        "from pathlib import Path\n",
+        "\n",
+        "import anthropic\n",
+        "from PIL import Image\n",
+        "from IPython.display import display\n",
+        "\n",
+        "print(\"Modules are imported.\")"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "metadata": {
+        "id": "EHwsShxba5jO"
+      },
+      "source": [
+        "Setting up the Claude API. Get an API key from the Claude Console (platform.claude.com), then use **one** of these:\n",
+        "\n",
+        "* **Colab Secrets (recommended):** click the key icon in Colab's left sidebar, add a secret named `ANTHROPIC_API_KEY`, and turn on notebook access.\n",
+        "* **A .env file:** upload a file named `apikey.env.txt` containing the line `ANTHROPIC_API_KEY=your-key-here`.\n",
+        "\n",
+        "Never commit your key or the .env file to GitHub."
+      ]
+    },
+    {
+      "cell_type": "code",
+      "metadata": {
+        "colab": {
+          "base_uri": "https://localhost:8080/"
+        },
+        "id": "XHBhpLYEa5jO",
+        "outputId": "89bdc319-89a9-442d-ab09-ed6b55c3c1a8"
+      },
+      "execution_count": 6,
+      "outputs": [
+        {
+          "output_type": "stream",
+          "name": "stdout",
+          "text": [
+            "Claude client is ready.\n"
+          ]
+        }
+      ],
+      "source": [
+        "def load_api_key():\n",
+        "    \"\"\"Read the Claude API key from Colab Secrets, or else from apikey.env.txt.\"\"\"\n",
+        "    try:\n",
+        "        from google.colab import userdata\n",
+        "        return userdata.get(\"APIKEY\")\n",
+        "    except Exception:\n",
+        "        from dotenv import load_dotenv\n",
+        "        load_dotenv(\"apikey.env.txt\")\n",
+        "        return os.getenv(\"APIKEY\")\n",
+        "\n",
+        "api_key = load_api_key()\n",
+        "if not api_key:\n",
+        "    raise RuntimeError(\"No API key found. Add APIKEY to Colab Secrets or to apikey.env.txt.\")\n",
+        "\n",
+        "client = anthropic.Anthropic(api_key=api_key)\n",
+        "MODEL = \"claude-opus-5-5\"\n",
+        "print(\"Claude client is ready.\")"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "metadata": {
+        "id": "smmSru5La5jO"
+      },
+      "source": [
+        "### Task 2 - Set up the AI data analyst\n",
+        "\n",
+        "Upload the dataset with the Files API. If your file is in Google Drive, mount Drive first and point `DATA_PATH` at it."
+      ]
+    },
+    {
+      "cell_type": "code",
+      "metadata": {
+        "colab": {
+          "base_uri": "https://localhost:8080/"
+        },
+        "id": "56wXGtT7a5jO",
+        "outputId": "af4da288-13ed-4e71-d08a-bb6c44b87dbe"
+      },
+      "execution_count": 7,
+      "outputs": [
+        {
+          "output_type": "stream",
+          "name": "stdout",
+          "text": [
+            "Uploaded product_sales_dataset.json as file_01Gb2bNxA1muHkvxfifXdRKY\n"
+          ]
+        }
+      ],
+      "source": [
+        "# from google.colab import drive\n",
+        "# drive.mount('/content/drive')\n",
+        "# DATA_PATH = Path(\"/content/drive/MyDrive/product_sales_dataset.json\")\n",
+        "DATA_PATH = Path(\"product_sales_dataset.json\")\n",
+        "\n",
+        "data_file = client.files.upload(file=DATA_PATH)\n",
+        "print(f\"Uploaded {data_file.filename} as {data_file.id}\")"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "metadata": {
+        "id": "LbCMvNABa5jP"
+      },
+      "source": [
+        "Define the analyst's instructions and its tool. The code execution tool gives Claude a sandbox where it can run Python, much like OpenAI's code interpreter."
+      ]
+    },
+    {
+      "cell_type": "code",
+      "metadata": {
+        "colab": {
+          "base_uri": "https://localhost:8080/"
+        },
+        "id": "BLqyR-F8a5jP",
+        "outputId": "53299caf-f6b5-4155-bb54-b9db1be88529"
+      },
+      "execution_count": 8,
+      "outputs": [
+        {
+          "output_type": "stream",
+          "name": "stdout",
+          "text": [
+            "The analyst is set up.\n"
+          ]
+        }
+      ],
+      "source": [
+        "SYSTEM = \"\"\"You are a data analyst. The user has uploaded a JSON file with sales data from an online toy store to your code execution sandbox (find it with `ls` or `find` if needed).\n",
+        "Use Python to load and analyze the data, and answer the user's analytical questions about it.\n",
+        "Base every number you report on code you actually ran, and say briefly how you worked it out.\n",
+        "When the user asks for a chart, make it with matplotlib and save it as a PNG file. Then, in a bash command, copy it into $OUTPUT_DIR and list that folder, so the chart is returned to the user.\"\"\"\n",
+        "\n",
+        "TOOLS = [{\"type\": \"code_execution_20260521\", \"name\": \"code_execution\"}]\n",
+        "\n",
+        "print(\"The analyst is set up.\")"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "metadata": {
+        "id": "vdrtR3wza5jP"
+      },
+      "source": [
+        "### Task 3 - Talk to the analyst\n",
+        "\n",
+        "Claude's API doesn't store conversations, so this notebook keeps the history itself and sends it with every question. It also reuses the same sandbox (container), so the dataset and anything Claude loaded stay available between questions.\n",
+        "\n",
+        "If Claude's safety checks decline a request, `fallbacks=\"default\"` lets the API retry it on another Claude model automatically."
+      ]
+    },
+    {
+      "cell_type": "code",
+      "metadata": {
+        "id": "mjN9IEn8a5jP"
+      },
+      "execution_count": 9,
+      "outputs": [],
+      "source": [
+        "history = []         # the whole conversation, sent with every request\n",
+        "container_id = None  # Claude's sandbox, reused between questions\n",
+        "\n",
+        "\n",
+        "def content_for_history(content):\n",
+        "    \"\"\"Return the response content to keep in the history.\n",
+        "\n",
+        "    Normally that's all of it. If a fallback model took over partway through,\n",
+        "    the API requires leaving out some blocks the first model wrote before the\n",
+        "    switch point (the \"fallback\" block).\n",
+        "    \"\"\"\n",
+        "    fallback_positions = [i for i, block in enumerate(content) if block.type == \"fallback\"]\n",
+        "    if not fallback_positions:\n",
+        "        return content\n",
+        "    boundary = fallback_positions[-1]\n",
+        "    result_ids = {getattr(block, \"tool_use_id\", None) for block in content}\n",
+        "    kept = []\n",
+        "    for i, block in enumerate(content):\n",
+        "        if i < boundary:\n",
+        "            if block.type in (\"thinking\", \"redacted_thinking\", \"tool_use\"):\n",
+        "                continue\n",
+        "            if block.type == \"server_tool_use\" and block.id not in result_ids:\n",
+        "                continue\n",
+        "        kept.append(block)\n",
+        "    return kept\n",
+        "\n",
+        "\n",
+        "def ask(question):\n",
+        "    \"\"\"Send a question to Claude and return every response it took to answer it.\"\"\"\n",
+        "    global container_id\n",
+        "\n",
+        "    content = [{\"type\": \"text\", \"text\": question}]\n",
+        "    if not history:\n",
+        "        # First question: copy the dataset into Claude's sandbox.\n",
+        "        content.append({\"type\": \"container_upload\", \"file_id\": data_file.id})\n",
+        "    history.append({\"role\": \"user\", \"content\": content})\n",
+        "\n",
+        "    responses = []\n",
+        "    while True:\n",
+        "        request = dict(\n",
+        "            model=MODEL,\n",
+        "            max_tokens=64000,\n",
+        "            system=SYSTEM,\n",
+        "            tools=TOOLS,\n",
+        "            messages=history,\n",
+        "            output_config={\"effort\": \"medium\"},  # raise to \"high\" for harder questions\n",
+        "            betas=[\"server-side-fallback-2026-07-01\"],\n",
+        "            fallbacks=\"default\",\n",
+        "        )\n",
+        "        if container_id:\n",
+        "            request[\"container\"] = container_id\n",
+        "\n",
+        "        # Streaming avoids timeouts while Claude runs code.\n",
+        "        with client.beta.messages.stream(**request) as stream:\n",
+        "            response = stream.get_final_message()\n",
+        "\n",
+        "        responses.append(response)\n",
+        "        if response.container:\n",
+        "            container_id = response.container.id\n",
+        "        history.append({\"role\": \"assistant\", \"content\": content_for_history(response.content)})\n",
+        "\n",
+        "        if response.stop_reason == \"pause_turn\":\n",
+        "            continue  # a long analysis was paused: send it back so Claude carries on\n",
+        "        if response.stop_reason == \"refusal\":\n",
+        "            print(\"Claude declined this request:\", response.stop_details)\n",
+        "        elif response.stop_reason == \"max_tokens\":\n",
+        "            print(\"The answer was cut off because it reached max_tokens.\")\n",
+        "        return responses"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "metadata": {
+        "id": "K1q2UPJia5jP"
+      },
+      "source": [
+        "### Task 4 - Read the analyst's answers"
+      ]
+    },
+    {
+      "cell_type": "code",
+      "metadata": {
+        "id": "NNSUOEkBa5jP"
+      },
+      "execution_count": 10,
+      "outputs": [],
+      "source": [
+        "def show_answer(responses):\n",
+        "    \"\"\"Print Claude's written answer (skipping the code it ran).\"\"\"\n",
+        "    for response in responses:\n",
+        "        for block in response.content:\n",
+        "            if block.type == \"text\":\n",
+        "                print(block.text)"
+      ]
+    },
+    {
+      "cell_type": "code",
+      "metadata": {
+        "colab": {
+          "base_uri": "https://localhost:8080/",
+          "height": 395
+        },
+        "id": "vsV_sIG8a5jQ",
+        "outputId": "24933118-3a8f-46aa-9455-da82f10834e6"
+      },
+      "execution_count": 11,
+      "outputs": [
+        {
+          "output_type": "error",
+          "ename": "BadRequestError",
+          "evalue": "400 Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits. (request_id: req_011Ci6jm8piFXFPkEe75wEev, path: /v1/messages, type: invalid_request_error)",
+          "traceback": [
+            "\u001b[0;31m---------------------------------------------------------------------------\u001b[0m",
+            "\u001b[0;31mBadRequestError\u001b[0m                           Traceback (most recent call last)",
+            "\u001b[0;32m/tmp/ipykernel_1202/1844230795.py\u001b[0m in \u001b[0;36m<cell line: 0>\u001b[0;34m()\u001b[0m\n\u001b[0;32m----> 1\u001b[0;31m \u001b[0mresponses\u001b[0m \u001b[0;34m=\u001b[0m \u001b[0mask\u001b[0m\u001b[0;34m(\u001b[0m\u001b[0;34m\"How many products are in the dataset, and what date range does it cover?\"\u001b[0m\u001b[0;34m)\u001b[0m\u001b[0;34m\u001b[0m\u001b[0;34m\u001b[0m\u001b[0m\n\u001b[0m\u001b[1;32m      2\u001b[0m \u001b[0mshow_answer\u001b[0m\u001b[0;34m(\u001b[0m\u001b[0mresponses\u001b[0m\u001b[0;34m)\u001b[0m\u001b[0;34m\u001b[0m\u001b[0;34m\u001b[0m\u001b[0m\n",
+            "\u001b[0;32m/tmp/ipykernel_1202/941323744.py\u001b[0m in \u001b[0;36mask\u001b[0;34m(question)\u001b[0m\n\u001b[1;32m     52\u001b[0m \u001b[0;34m\u001b[0m\u001b[0m\n\u001b[1;32m     53\u001b[0m         \u001b[0;31m# Streaming avoids timeouts while Claude runs code.\u001b[0m\u001b[0;34m\u001b[0m\u001b[0;34m\u001b[0m\u001b[0m\n\u001b[0;32m---> 54\u001b[0;31m         \u001b[0;32mwith\u001b[0m \u001b[0mclient\u001b[0m\u001b[0;34m.\u001b[0m\u001b[0mbeta\u001b[0m\u001b[0;34m.\u001b[0m\u001b[0mmessages\u001b[0m\u001b[0;34m.\u001b[0m\u001b[0mstream\u001b[0m\u001b[0;34m(\u001b[0m\u001b[0;34m**\u001b[0m\u001b[0mrequest\u001b[0m\u001b[0;34m)\u001b[0m \u001b[0;32mas\u001b[0m \u001b[0mstream\u001b[0m\u001b[0;34m:\u001b[0m\u001b[0;34m\u001b[0m\u001b[0;34m\u001b[0m\u001b[0m\n\u001b[0m\u001b[1;32m     55\u001b[0m             \u001b[0mresponse\u001b[0m \u001b[0;34m=\u001b[0m \u001b[0mstream\u001b[0m\u001b[0;34m.\u001b[0m\u001b[0mget_final_message\u001b[0m\u001b[0;34m(\u001b[0m\u001b[0;34m)\u001b[0m\u001b[0;34m\u001b[0m\u001b[0;34m\u001b[0m\u001b[0m\n\u001b[1;32m     56\u001b[0m \u001b[0;34m\u001b[0m\u001b[0m\n",
+            "\u001b[0;32m/usr/local/lib/python3.13/dist-packages/anthropic/lib/streaming/_beta_messages.py\u001b[0m in \u001b[0;36m__enter__\u001b[0;34m(self)\u001b[0m\n\u001b[1;32m    197\u001b[0m \u001b[0;34m\u001b[0m\u001b[0m\n\u001b[1;32m    198\u001b[0m     \u001b[0;32mdef\u001b[0m \u001b[0m__enter__\u001b[0m\u001b[0;34m(\u001b[0m\u001b[0mself\u001b[0m\u001b[0;34m)\u001b[0m \u001b[0;34m->\u001b[0m \u001b[0mBetaMessageStream\u001b[0m\u001b[0;34m[\u001b[0m\u001b[0mResponseFormatT\u001b[0m\u001b[0;34m]\u001b[0m\u001b[0;34m:\u001b[0m\u001b[0;34m\u001b[0m\u001b[0;34m\u001b[0m\u001b[0m\n\u001b[0;32m--> 199\u001b[0;31m         \u001b[0mraw_stream\u001b[0m \u001b[0;34m=\u001b[0m \u001b[0mself\u001b[0m\u001b[0;34m.\u001b[0m\u001b[0m__api_request\u001b[0m\u001b[0;34m(\u001b[0m\u001b[0;34m)\u001b[0m\u001b[0;34m\u001b[0m\u001b[0;34m\u001b[0m\u001b[0m\n\u001b[0m\u001b[1;32m    200\u001b[0m         \u001b[0mself\u001b[0m\u001b[0;34m.\u001b[0m\u001b[0m__stream\u001b[0m \u001b[0;34m=\u001b[0m \u001b[0mBetaMessageStream\u001b[0m\u001b[0;34m(\u001b[0m\u001b[0mraw_stream\u001b[0m\u001b[0;34m,\u001b[0m \u001b[0moutput_format\u001b[0m\u001b[0;34m=\u001b[0m\u001b[0mself\u001b[0m\u001b[0;34m.\u001b[0m\u001b[0m__output_format\u001b[0m\u001b[0;34m)\u001b[0m\u001b[0;34m\u001b[0m\u001b[0;34m\u001b[0m\u001b[0m\n\u001b[1;32m    201\u001b[0m         \u001b[0;32mreturn\u001b[0m \u001b[0mself\u001b[0m\u001b[0;34m.\u001b[0m\u001b[0m__stream\u001b[0m\u001b[0;34m\u001b[0m\u001b[0;34m\u001b[0m\u001b[0m\n",
+            "\u001b[0;32m/usr/local/lib/python3.13/dist-packages/anthropic/_base_client.py\u001b[0m in \u001b[0;36mpost\u001b[0;34m(self, path, cast_to, body, content, options, files, stream, stream_cls)\u001b[0m\n\u001b[1;32m   1843\u001b[0m             \u001b[0mmethod\u001b[0m\u001b[0;34m=\u001b[0m\u001b[0;34m\"post\"\u001b[0m\u001b[0;34m,\u001b[0m \u001b[0murl\u001b[0m\u001b[0;34m=\u001b[0m\u001b[0mpath\u001b[0m\u001b[0;34m,\u001b[0m \u001b[0mjson_data\u001b[0m\u001b[0;34m=\u001b[0m\u001b[0mbody\u001b[0m\u001b[0;34m,\u001b[0m \u001b[0mcontent\u001b[0m\u001b[0;34m=\u001b[0m\u001b[0mcontent\u001b[0m\u001b[0;34m,\u001b[0m \u001b[0mfiles\u001b[0m\u001b[0;34m=\u001b[0m\u001b[0mto_httpx_files\u001b[0m\u001b[0;34m(\u001b[0m\u001b[0mfiles\u001b[0m\u001b[0;34m)\u001b[0m\u001b[0;34m,\u001b[0m \u001b[0;34m**\u001b[0m\u001b[0moptions\u001b[0m\u001b[0;34m\u001b[0m\u001b[0;34m\u001b[0m\u001b[0m\n\u001b[1;32m   1844\u001b[0m         )\n\u001b[0;32m-> 1845\u001b[0;31m         \u001b[0;32mreturn\u001b[0m \u001b[0mcast\u001b[0m\u001b[0;34m(\u001b[0m\u001b[0mResponseT\u001b[0m\u001b[0;34m,\u001b[0m \u001b[0mself\u001b[0m\u001b[0;34m.\u001b[0m\u001b[0mrequest\u001b[0m\u001b[0;34m(\u001b[0m\u001b[0mcast_to\u001b[0m\u001b[0;34m,\u001b[0m \u001b[0mopts\u001b[0m\u001b[0;34m,\u001b[0m \u001b[0mstream\u001b[0m\u001b[0;34m=\u001b[0m\u001b[0mstream\u001b[0m\u001b[0;34m,\u001b[0m \u001b[0mstream_cls\u001b[0m\u001b[0;34m=\u001b[0m\u001b[0mstream_cls\u001b[0m\u001b[0;34m)\u001b[0m\u001b[0;34m)\u001b[0m\u001b[0;34m\u001b[0m\u001b[0;34m\u001b[0m\u001b[0m\n\u001b[0m\u001b[1;32m   1846\u001b[0m \u001b[0;34m\u001b[0m\u001b[0m\n\u001b[1;32m   1847\u001b[0m     def patch(\n",
+            "\u001b[0;32m/usr/local/lib/python3.13/dist-packages/anthropic/_base_client.py\u001b[0m in \u001b[0;36mrequest\u001b[0;34m(self, cast_to, options, stream, stream_cls)\u001b[0m\n\u001b[1;32m   1365\u001b[0m         )\n\u001b[1;32m   1366\u001b[0m         \u001b[0;32mif\u001b[0m \u001b[0mspan\u001b[0m \u001b[0;32mis\u001b[0m \u001b[0;32mNone\u001b[0m\u001b[0;34m:\u001b[0m\u001b[0;34m\u001b[0m\u001b[0;34m\u001b[0m\u001b[0m\n\u001b[0;32m-> 1367\u001b[0;31m             \u001b[0;32mreturn\u001b[0m \u001b[0mself\u001b[0m\u001b[0;34m.\u001b[0m\u001b[0m_request\u001b[0m\u001b[0;34m(\u001b[0m\u001b[0mcast_to\u001b[0m\u001b[0;34m,\u001b[0m \u001b[0moptions\u001b[0m\u001b[0;34m,\u001b[0m \u001b[0mstream\u001b[0m\u001b[0;34m=\u001b[0m\u001b[0mstream\u001b[0m\u001b[0;34m,\u001b[0m \u001b[0mstream_cls\u001b[0m\u001b[0;34m=\u001b[0m\u001b[0mstream_cls\u001b[0m\u001b[0;34m)\u001b[0m\u001b[0;34m\u001b[0m\u001b[0;34m\u001b[0m\u001b[0m\n\u001b[0m\u001b[1;32m   1368\u001b[0m         \u001b[0mcall\u001b[0m \u001b[0;34m=\u001b[0m \u001b[0mAPICall\u001b[0m\u001b[0;34m(\u001b[0m\u001b[0mspan\u001b[0m\u001b[0;34m,\u001b[0m \u001b[0mstart_time\u001b[0m\u001b[0;34m,\u001b[0m \u001b[0mrecords_content\u001b[0m\u001b[0;34m=\u001b[0m\u001b[0mself\u001b[0m\u001b[0;34m.\u001b[0m\u001b[0m_otel\u001b[0m\u001b[0;34m.\u001b[0m\u001b[0mrecords_content\u001b[0m\u001b[0;34m,\u001b[0m \u001b[0mpropagation\u001b[0m\u001b[0;34m=\u001b[0m\u001b[0mpropagation\u001b[0m\u001b[0;34m)\u001b[0m\u001b[0;34m\u001b[0m\u001b[0;34m\u001b[0m\u001b[0m\n\u001b[1;32m   1369\u001b[0m         \u001b[0;32mtry\u001b[0m\u001b[0;34m:\u001b[0m\u001b[0;34m\u001b[0m\u001b[0;34m\u001b[0m\u001b[0m\n",
+            "\u001b[0;32m/usr/local/lib/python3.13/dist-packages/anthropic/_base_client.py\u001b[0m in \u001b[0;36m_request\u001b[0;34m(self, cast_to, options, stream, stream_cls, call)\u001b[0m\n\u001b[1;32m   1470\u001b[0m                 \u001b[0mresponse\u001b[0m\u001b[0;34m.\u001b[0m\u001b[0mread\u001b[0m\u001b[0;34m(\u001b[0m\u001b[0;34m)\u001b[0m\u001b[0;34m\u001b[0m\u001b[0;34m\u001b[0m\u001b[0m\n\u001b[1;32m   1471\u001b[0m \u001b[0;34m\u001b[0m\u001b[0m\n\u001b[0;32m-> 1472\u001b[0;31m             \u001b[0;32mraise\u001b[0m \u001b[0mself\u001b[0m\u001b[0;34m.\u001b[0m\u001b[0m_make_status_error_from_response\u001b[0m\u001b[0;34m(\u001b[0m\u001b[0mresponse\u001b[0m\u001b[0;34m)\u001b[0m \u001b[0;32mfrom\u001b[0m \u001b[0;32mNone\u001b[0m\u001b[0;34m\u001b[0m\u001b[0;34m\u001b[0m\u001b[0m\n\u001b[0m\u001b[1;32m   1473\u001b[0m \u001b[0;34m\u001b[0m\u001b[0m\n\u001b[1;32m   1474\u001b[0m         \u001b[0;32mraise\u001b[0m \u001b[0mRuntimeError\u001b[0m\u001b[0;34m(\u001b[0m\u001b[0;34m\"could not resolve response (should never happen)\"\u001b[0m\u001b[0;34m)\u001b[0m\u001b[0;34m\u001b[0m\u001b[0;34m\u001b[0m\u001b[0m\n",
+            "\u001b[0;31mBadRequestError\u001b[0m: 400 Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits. (request_id: req_011Ci6jm8piFXFPkEe75wEev, path: /v1/messages, type: invalid_request_error)"
+          ]
+        }
+      ],
+      "source": [
+        "responses = ask(\"How many products are in the dataset, and what date range does it cover?\")\n",
+        "show_answer(responses)"
+      ]
+    },
+    {
+      "cell_type": "code",
+      "metadata": {
+        "id": "JJFteGMWa5jQ"
+      },
+      "execution_count": null,
+      "outputs": [],
+      "source": [
+        "responses = ask(\"Which day of the week has the highest number of items sold?\")\n",
+        "show_answer(responses)"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "metadata": {
+        "id": "j_GQR-KJa5jQ"
+      },
+      "source": [
+        "### Task 5 - Create charts with the analyst\n",
+        "\n",
+        "Charts come back as files from Claude's sandbox. This helper finds them in the response and downloads them with the Files API."
+      ]
+    },
+    {
+      "cell_type": "code",
+      "metadata": {
+        "id": "wtjrRgP0a5jQ"
+      },
+      "execution_count": null,
+      "outputs": [],
+      "source": [
+        "RESULT_TYPES = {\"bash_code_execution_tool_result\", \"code_execution_tool_result\"}\n",
+        "\n",
+        "\n",
+        "def get_images(responses):\n",
+        "    \"\"\"Download every image file Claude's code produced in these responses.\"\"\"\n",
+        "    images = []\n",
+        "    for response in responses:\n",
+        "        for block in response.content:\n",
+        "            if block.type not in RESULT_TYPES:\n",
+        "                continue\n",
+        "            # A failed run has no files, so default to an empty list.\n",
+        "            for output in getattr(block.content, \"content\", None) or []:\n",
+        "                metadata = client.files.retrieve_metadata(output.file_id)\n",
+        "                if metadata.mime_type.startswith(\"image/\"):\n",
+        "                    data = client.files.download(output.file_id).read()\n",
+        "                    images.append(Image.open(BytesIO(data)))\n",
+        "    return images"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "metadata": {
+        "id": "Pyxg61haa5jQ"
+      },
+      "source": [
+        "Let's ask the analyst to create a histogram of the product price column."
+      ]
+    },
+    {
+      "cell_type": "code",
+      "metadata": {
+        "id": "YgwNS_Qja5jQ"
+      },
+      "execution_count": null,
+      "outputs": [],
+      "source": [
+        "responses = ask(\"Create a histogram of the product price column.\")\n",
+        "show_answer(responses)\n",
+        "\n",
+        "images = get_images(responses)\n",
+        "if not images:\n",
+        "    print(\"No chart came back. Try asking again, for example: 'Save the chart as a PNG in $OUTPUT_DIR.'\")\n",
+        "for image in images:\n",
+        "    display(image)"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "metadata": {
+        "id": "EXIZJ7E0a5jQ"
+      },
+      "source": [
+        "Exercise: Create a line chart of the average number of sold items per month"
+      ]
+    },
+    {
+      "cell_type": "code",
+      "metadata": {
+        "id": "5us76XGla5jQ"
+      },
+      "execution_count": null,
+      "outputs": [],
+      "source": [
+        "responses = ask(\"Create a line chart of the average number of items sold per month.\")\n",
+        "show_answer(responses)\n",
+        "\n",
+        "for image in get_images(responses):\n",
+        "    display(image)"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "metadata": {
+        "id": "65o6U_Uaa5jR"
+      },
+      "source": [
+        "### Clean up (optional)\n",
+        "\n",
+        "Delete the uploaded dataset from your Files API storage when you're done."
+      ]
+    },
+    {
+      "cell_type": "code",
+      "metadata": {
+        "id": "tfhiflACa5jR"
+      },
+      "execution_count": null,
+      "outputs": [],
+      "source": [
+        "# client.files.delete(data_file.id)"
+      ]
+    }
+  ]
+}
