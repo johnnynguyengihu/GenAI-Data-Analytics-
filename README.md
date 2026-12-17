@@ -1,4 +1,4 @@
-# AI Data Analyst with Claude
+# AI Data Analyst with GenAI
 
 A Google Colab notebook that uses Claude as a data analyst. Claude loads a JSON sales dataset from an online toy store, runs Python on it in a secure sandbox, answers analytical questions in plain English and creates charts.
 
